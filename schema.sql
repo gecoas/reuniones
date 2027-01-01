@@ -95,6 +95,16 @@ ALTER TABLE minutes ADD COLUMN IF NOT EXISTS audio_url TEXT;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_name TEXT;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_address TEXT;
 
+CREATE TABLE IF NOT EXISTS minute_agreements (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  assigned_to UUID NOT NULL REFERENCES users(id),
+  due_date DATE NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,

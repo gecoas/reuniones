@@ -1,6 +1,6 @@
 # Reuniones Gecoas
 
-Aplicación para gestionar reuniones, actas y tareas de los departamentos.
+Aplicación para gestionar reuniones, actas y tareas de los equipos.
 
 ## Login de Google
 

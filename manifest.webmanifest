@@ -1,7 +1,7 @@
 {
   "name": "Gestor de reuniones",
   "short_name": "Reuniones",
-  "description": "Reuniones, actas y tareas de tu área.",
+  "description": "Reuniones, actas y tareas de tus equipos.",
   "lang": "es",
   "start_url": "/",
   "display": "standalone",
