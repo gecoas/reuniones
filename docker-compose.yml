@@ -24,6 +24,8 @@ services:
     environment:
       - TZ=Europe/Madrid
       - PORT=80
+      - APP_ENV=${APP_ENV:-production}
+      - NODE_ENV=${NODE_ENV:-production}
       - APP_URL=https://reuniones.gecoas.es
       - ADMIN_EMAIL=gbailly@alcaste-lasfuentes.com
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
