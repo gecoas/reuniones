@@ -132,6 +132,11 @@ CREATE TABLE IF NOT EXISTS meetings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS status_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE meetings DROP CONSTRAINT IF EXISTS meetings_status_check;
+ALTER TABLE meetings ADD CONSTRAINT meetings_status_check CHECK (status IN ('planned', 'held', 'no_show', 'cancelled'));
+
 CREATE TABLE IF NOT EXISTS agenda_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
@@ -172,6 +177,12 @@ CREATE TABLE IF NOT EXISTS minute_agreements (
 );
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS objective_id UUID REFERENCES team_objectives(id) ON DELETE SET NULL;
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS outcome_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS completed_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE minute_agreements DROP CONSTRAINT IF EXISTS minute_agreements_status_check;
+ALTER TABLE minute_agreements ADD CONSTRAINT minute_agreements_status_check CHECK (status IN ('pending', 'in_progress', 'done', 'not_done'));
 
 CREATE TABLE IF NOT EXISTS minute_versions (
   minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
