@@ -1,5 +1,5 @@
 import os
-import tempfile
+from audio_temp import temporary_audio_file
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from faster_whisper import WhisperModel
@@ -14,14 +14,10 @@ def health():
 @app.post("/transcribe")
 async def transcribe(audio: UploadFile = File(...)):
     suffix = os.path.splitext(audio.filename or "audio.m4a")[1] or ".m4a"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
-        temp.write(await audio.read())
-        filename = temp.name
-    try:
+    payload = await audio.read()
+    with temporary_audio_file(suffix, payload) as filename:
         segments, _ = model.transcribe(filename, language="es", vad_filter=True)
         text = " ".join(segment.text.strip() for segment in segments).strip()
         if not text:
             raise HTTPException(status_code=422, detail="No se detectó voz en el audio")
         return {"transcript": text}
-    finally:
-        os.unlink(filename)

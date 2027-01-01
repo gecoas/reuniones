@@ -32,6 +32,14 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mailpit:
+        image: axllent/mailpit:latest
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: '1'
+          MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       NODE_ENV: test
       APP_ENV: test
@@ -42,6 +50,11 @@ jobs:
       ENABLE_TEST_IMPERSONATION: '1'
       TEST_IMPERSONATION_SECRET: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
       SESSION_SECRET: ci-session-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1025
+      SMTP_USER: test-user
+      SMTP_PASSWORD: test-password
+      SMTP_FROM: no-reply@reuniones.test
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -75,6 +88,9 @@ jobs:
 
       - name: Run permission and PDF isolation tests
         run: npm run test:cycle
+
+      - name: Verify temporary audio is deleted on success and failure
+        run: python3 -m unittest discover -s whisper-service -p 'test_*.py'
 
       - name: Verify test impersonation stays disabled on the production origin
         run: |

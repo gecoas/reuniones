@@ -1,15 +1,23 @@
 # Comprobación manual de Fase 5
 
-## Cuentas reales necesarias
+## Preparar la pasada manual local
 
-Las identidades `prueba.*@alcaste-lasfuentes.com` de la semilla solo existen en la base aislada y no inician sesión con Google. Para la pasada manual hacen falta cuatro cuentas Google reales del dominio:
+No se crean cuentas Google. Se usan las cuatro identidades semilla en una base local separada `reuniones_test`; la suplantación solo funciona con `NODE_ENV=test`, URL local HTTP, esa base y un secreto local. El CI también deja el intento de suplantación bloqueado si la URL es la de producción.
 
-1. **Dirección:** usuario con rol de Dirección.
-2. **Responsable:** responsable del equipo semanal y miembro de la Comisión de Convivencia.
-3. **Miembro/secretario/a:** miembro del semanal, sin pertenencia a Convivencia; asignarlo como secretario/a de una reunión cuando la interfaz lo permita.
-4. **Personal ajeno:** usuario sin pertenencia a ninguno de los dos equipos.
+1. Inicia PostgreSQL de pruebas y ejecuta `NODE_ENV=test TEST_DATABASE_URL=postgres://reuniones:<clave-local>@127.0.0.1:5432/reuniones_test npm run seed:cycle-tests`.
+2. Inicia el servidor con `NODE_ENV=test APP_ENV=test APP_URL=http://127.0.0.1:8089 PORT=8089 DATABASE_URL=<misma-URL> ENABLE_TEST_IMPERSONATION=1 TEST_IMPERSONATION_SECRET=<secreto-local> SESSION_SECRET=<secreto-local> SMTP_HOST=<Mailpit> SMTP_PORT=1025 SMTP_USER=<usuario> SMTP_PASSWORD=<clave> SMTP_FROM=no-reply@reuniones.test npm start`.
+3. Abre `http://127.0.0.1:8089` y en la consola del navegador ejecuta, cambiando el correo para cada rol:
 
-Si ya existen, basta con indicar sus correos y confirmar la pertenencia a los dos equipos. Si no existen, hay que crearlos en Google y luego añadirlos a la app con esos roles. La suplantación automatizada no reemplaza esta revisión humana.
+   ```js
+   await fetch('/__test/impersonate', {
+     method: 'POST', credentials: 'same-origin',
+     headers: { 'Content-Type': 'application/json', 'X-Test-Impersonation-Secret': '<secreto-local>' },
+     body: JSON.stringify({ email: 'prueba.responsable@alcaste-lasfuentes.com' })
+   });
+   location.reload();
+   ```
+
+La respuesta instala una cookie de sesión local `HttpOnly` y registra el uso en `test_impersonation_audit`. Los correos semilla solo se usan en la base local. Para una comprobación breve de producción después del despliegue, basta con las cuatro cuentas reales existentes; no hay que crear cuentas nuevas: Dirección, responsable semanal/miembro mensual, miembro semanal/secretario y personal ajeno a ambos.
 
 ## Guion de 12 criterios
 
@@ -30,4 +38,4 @@ Usar los enlaces relativos sobre la instancia de prueba iniciada con esas cuenta
 
 ## Rutas semilla automatizadas
 
-En una instancia local separada `http://127.0.0.1:8089`, el script deja los IDs estables para inspección técnica. No se debe ejecutar la semilla contra producción. La reunión enviada de prueba tiene la nota privada vinculada a su reunión y acta; el test del renderizador comprueba que el asunto privado no entra en el HTML imprimible.
+En una instancia local separada `http://127.0.0.1:8089`, el script imprime los IDs estables para inspección técnica. No se debe ejecutar la semilla contra producción. La reunión enviada de prueba tiene la nota privada vinculada a su reunión y acta; el renderizador del PDF se prueba sobre ese registro y comprueba que el asunto privado no entra en la salida imprimible.
