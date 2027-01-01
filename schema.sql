@@ -156,6 +156,8 @@ ALTER TABLE minutes ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT '';
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS agreements TEXT NOT NULL DEFAULT '';
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS pending TEXT NOT NULL DEFAULT '';
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS audio_url TEXT;
+ALTER TABLE minutes ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE minutes ADD COLUMN IF NOT EXISTS correction_reason TEXT NOT NULL DEFAULT '';
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_name TEXT;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_address TEXT;
 
@@ -169,6 +171,31 @@ CREATE TABLE IF NOT EXISTS minute_agreements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS objective_id UUID REFERENCES team_objectives(id) ON DELETE SET NULL;
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS minute_versions (
+  minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL,
+  attendees TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  agreements TEXT NOT NULL DEFAULT '',
+  pending TEXT NOT NULL DEFAULT '',
+  edited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  sent_at TIMESTAMPTZ,
+  correction_reason TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (minute_id, version_number)
+);
+
+CREATE TABLE IF NOT EXISTS minute_reads (
+  minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (minute_id, version_number, user_id)
+);
 
 CREATE TABLE IF NOT EXISTS team_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
