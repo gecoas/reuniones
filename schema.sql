@@ -210,6 +210,19 @@ CREATE TABLE IF NOT EXISTS minute_reads (
   PRIMARY KEY (minute_id, version_number, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS minute_point_results (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  agenda_item_id UUID REFERENCES agenda_items(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  outcome TEXT CHECK (outcome IN ('agreed', 'informative', 'postponed')),
+  postponement_reason TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE minute_point_results ALTER COLUMN outcome DROP NOT NULL;
+
 CREATE TABLE IF NOT EXISTS team_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
