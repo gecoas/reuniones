@@ -145,6 +145,11 @@ jobs:
           : "${PROD_USER:?Falta la variable PROD_USER}"
           : "${PROD_SSH_KEY:?Falta el secreto PROD_SSH_KEY}"
           : "${GITHUB_SHA:?Falta GITHUB_SHA}"
+          : "${SMTP_HOST:?Falta el secreto SMTP_HOST}"
+          : "${SMTP_PORT:?Falta el secreto SMTP_PORT}"
+          : "${SMTP_USER:?Falta el secreto SMTP_USER}"
+          : "${SMTP_PASSWORD:?Falta el secreto SMTP_PASSWORD}"
+          : "${SMTP_FROM:?Falta el secreto SMTP_FROM}"
 
           if [[ "$PROD_HOST" != "100.86.174.92" ]]; then
             echo "PROD_HOST no coincide con el servidor Tailscale esperado" >&2
@@ -274,6 +279,9 @@ jobs:
             chmod 600 .env
 
             docker compose -f docker-compose.yml up -d --build --remove-orphans
+            docker exec reuniones-gecoas sh -ec 'test "$APP_ENV" = production && test "$NODE_ENV" = production'
+            docker exec reuniones-gecoas sh -ec 'command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1'
+            docker exec reuniones-gecoas node -e "fetch('http://127.0.0.1:80/__test/impersonate',{method:'POST',headers:{'Content-Type':'application/json','X-Test-Impersonation-Secret':'production-check'}}).then(response=>process.exit(response.status===404?0:1)).catch(()=>process.exit(1))"
             docker image prune -f
 
             echo 'Deploy completado correctamente'
