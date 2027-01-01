@@ -1,5 +1,9 @@
 # Plan de integración y reversión — Fase 5
 
+## Resumen
+
+PR `phase5-close` → `main`. Rama preservada desde `2bf0c9c`; no se ha desplegado. El workflow debe completar `test` antes de considerar `deploy`.
+
 ## Alcance del PR
 
 Integra la rama `phase5-close` sobre `main` para cerrar el ciclo de convocatoria, acta, lectura, corrección y preparación automática. El workflow tiene `deploy.needs: test`: en `phase5-close` se ejecutan pruebas, pero el job de producción queda omitido; al integrar a `main`, solo se despliega si el job de pruebas pasa.
@@ -39,4 +43,11 @@ Antes de integrar/desplegar se tomó un dump PostgreSQL custom format en:
 
 ## Preflight de producción
 
-El workflow escribe `APP_ENV=production` y `NODE_ENV=production`, exige los secretos SMTP no vacíos y, tras `docker compose up`, verifica esas variables, localiza Chromium en la imagen y comprueba que `/__test/impersonate` devuelve 404 aun con un encabezado secreto ficticio. La suplantación está además acotada en código a `NODE_ENV=test`, origen loopback HTTP y base `reuniones_test`.
+Preflight leído antes del PR:
+
+- Los secretos SMTP existen en GitHub y el transport configurado en el contenedor actual supera `nodemailer.verify()`.
+- El contenedor actualmente desplegado no tiene `APP_ENV` ni `NODE_ENV`; no se ha modificado. El workflow de esta rama los escribe como `production` en `.env` justo antes de `docker compose up` y aborta si el contenedor no los cumple.
+- La imagen candidata contiene Chromium (`/usr/bin/chromium`, versión 158); el deploy job verifica el binario.
+- En el contenedor actual `/__test/impersonate` devolvió 404 con encabezado secreto. En la candidata, la suplantación además exige `NODE_ENV=test`, origen loopback HTTP y base `reuniones_test`.
+
+Tras integrar, el workflow verifica otra vez esos valores y hace el POST de comprobación de suplantación con un secreto ficticio; la respuesta requerida es 404. La comprobación no llama a la URL pública ni toca datos de usuarios.
