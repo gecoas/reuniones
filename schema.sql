@@ -145,6 +145,8 @@ CREATE TABLE IF NOT EXISTS agenda_items (
   proposed_by UUID REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE agenda_items ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'proposed';
+ALTER TABLE agenda_items ADD COLUMN IF NOT EXISTS source_meeting_id UUID REFERENCES meetings(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS minutes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -224,6 +226,7 @@ CREATE TABLE IF NOT EXISTS minute_point_results (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE minute_point_results ALTER COLUMN outcome DROP NOT NULL;
+ALTER TABLE minute_point_results ADD COLUMN IF NOT EXISTS postponed_into_meeting_id UUID REFERENCES meetings(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS team_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
