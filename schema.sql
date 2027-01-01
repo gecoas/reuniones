@@ -163,6 +163,7 @@ ALTER TABLE minutes ADD COLUMN IF NOT EXISTS pending TEXT NOT NULL DEFAULT '';
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS audio_url TEXT;
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE minutes ADD COLUMN IF NOT EXISTS correction_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE minutes ADD COLUMN IF NOT EXISTS postponements_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_name TEXT;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS email_from_address TEXT;
 
@@ -196,6 +197,7 @@ CREATE TABLE IF NOT EXISTS minute_versions (
   edited_by UUID REFERENCES users(id) ON DELETE SET NULL,
   sent_at TIMESTAMPTZ,
   correction_reason TEXT NOT NULL DEFAULT '',
+  postponements_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (minute_id, version_number)
 );
