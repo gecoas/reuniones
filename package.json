@@ -1,1 +1,1 @@
-{"name":"reuniones-gecoas","private":true,"type":"module","scripts":{"start":"node server.js"},"dependencies":{"dotenv":"^16.4.7","nodemailer":"^10.0.10","pg":"^8.13.1"}}
+{"name":"reuniones-gecoas","private":true,"type":"module","scripts":{"start":"node server.js","seed:cycle-tests":"node scripts/seed-cycle-tests.js","test":"npm run seed:cycle-tests && npm run seed:cycle-tests && npm run test:cycle","test:cycle":"node --test tests/cycle-permissions.test.js"},"dependencies":{"dotenv":"^16.4.7","nodemailer":"^10.0.10","pg":"^8.13.1"},"devDependencies":{"playwright":"^1.66.1"}}

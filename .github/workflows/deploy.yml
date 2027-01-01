@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - phase5-close
   workflow_dispatch:
 
 permissions:
@@ -14,8 +15,96 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: Test phase 5 cycle
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reuniones
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: reuniones_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reuniones -d reuniones_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailpit:
+        image: axllent/mailpit:latest
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: '1'
+          MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+        ports:
+          - 1025:1025
+          - 8025:8025
+    env:
+      NODE_ENV: test
+      APP_ENV: test
+      APP_URL: http://127.0.0.1:8089
+      PORT: 8089
+      TEST_DATABASE_URL: postgres://reuniones:test-only@127.0.0.1:5432/reuniones_test
+      DATABASE_URL: postgres://reuniones:test-only@127.0.0.1:5432/reuniones_test
+      ENABLE_TEST_IMPERSONATION: '1'
+      TEST_IMPERSONATION_SECRET: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+      SESSION_SECRET: ci-session-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1025
+      SMTP_USER: test-user
+      SMTP_PASSWORD: test-password
+      SMTP_FROM: no-reply@reuniones.test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install headless browser for PDF verification
+        run: npx playwright install --with-deps chromium
+
+      - name: Seed isolated test database
+        run: npm run seed:cycle-tests && npm run seed:cycle-tests
+
+      - name: Start test server
+        run: |
+          npm start > /tmp/reuniones-test-server.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8089/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/reuniones-test-server.log
+          exit 1
+
+      - name: Run permission and PDF isolation tests
+        run: npm run test:cycle
+
+      - name: Verify temporary audio is deleted on success and failure
+        run: python3 -m unittest discover -s whisper-service -p 'test_*.py'
+
+      - name: Verify test impersonation stays disabled on the production origin
+        run: |
+          APP_URL=https://reuniones.gecoas.es PORT=8092 npm start > /tmp/reuniones-prod-origin-test.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8092/ >/dev/null; then break; fi
+            sleep 1
+          done
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8092/__test/impersonate)
+          test "$status" = 404
+
   deploy:
     name: Deploy to production
+    needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
@@ -56,6 +145,11 @@ jobs:
           : "${PROD_USER:?Falta la variable PROD_USER}"
           : "${PROD_SSH_KEY:?Falta el secreto PROD_SSH_KEY}"
           : "${GITHUB_SHA:?Falta GITHUB_SHA}"
+          : "${SMTP_HOST:?Falta el secreto SMTP_HOST}"
+          : "${SMTP_PORT:?Falta el secreto SMTP_PORT}"
+          : "${SMTP_USER:?Falta el secreto SMTP_USER}"
+          : "${SMTP_PASSWORD:?Falta el secreto SMTP_PASSWORD}"
+          : "${SMTP_FROM:?Falta el secreto SMTP_FROM}"
 
           if [[ "$PROD_HOST" != "100.86.174.92" ]]; then
             echo "PROD_HOST no coincide con el servidor Tailscale esperado" >&2
@@ -134,6 +228,8 @@ jobs:
           test -n "$GOOGLE_CLIENT_SECRET" || { echo "Falta el secreto GOOGLE_CLIENT_SECRET"; exit 1; }
           cat > "$APP_ENV" <<EOF
           APP_URL=https://reuniones.gecoas.es
+          APP_ENV=production
+          NODE_ENV=production
           ADMIN_EMAIL=gbailly@alcaste-lasfuentes.com
           GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
           GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET
@@ -183,6 +279,9 @@ jobs:
             chmod 600 .env
 
             docker compose -f docker-compose.yml up -d --build --remove-orphans
+            docker exec reuniones-gecoas sh -ec 'test "$APP_ENV" = production && test "$NODE_ENV" = production'
+            docker exec reuniones-gecoas sh -ec 'command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1'
+            docker exec reuniones-gecoas node -e "fetch('http://127.0.0.1:80/__test/impersonate',{method:'POST',headers:{'Content-Type':'application/json','X-Test-Impersonation-Secret':'production-check'}}).then(response=>process.exit(response.status===404?0:1)).catch(()=>process.exit(1))"
             docker image prune -f
 
             echo 'Deploy completado correctamente'
