@@ -62,6 +62,60 @@ CREATE TABLE IF NOT EXISTS department_objectives (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS team_objectives (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  school_year TEXT NOT NULL,
+  title TEXT NOT NULL CHECK (char_length(title) <= 140),
+  responsible_id UUID NOT NULL REFERENCES users(id),
+  due_date DATE NOT NULL,
+  indicator TEXT NOT NULL,
+  purpose TEXT NOT NULL DEFAULT '',
+  period TEXT NOT NULL DEFAULT 'course',
+  status TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started', 'in_progress', 'at_risk', 'achieved', 'not_achieved')),
+  risk_reason TEXT NOT NULL DEFAULT '',
+  closure_evidence TEXT NOT NULL DEFAULT '',
+  learning TEXT NOT NULL DEFAULT '',
+  decision TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'inherited' CHECK (visibility IN ('inherited', 'team')),
+  predecessor_id UUID REFERENCES team_objectives(id) ON DELETE SET NULL,
+  archived BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  closed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS objective_milestones (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  objective_id UUID NOT NULL REFERENCES team_objectives(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  due_date DATE,
+  position INTEGER NOT NULL DEFAULT 0,
+  completed_at TIMESTAMPTZ,
+  completed_by UUID REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS objective_reviews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  objective_id UUID NOT NULL REFERENCES team_objectives(id) ON DELETE CASCADE,
+  term TEXT NOT NULL,
+  author_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  resulting_status TEXT NOT NULL CHECK (resulting_status IN ('not_started', 'in_progress', 'at_risk', 'achieved', 'not_achieved')),
+  note TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS objective_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  objective_id UUID NOT NULL REFERENCES team_objectives(id) ON DELETE CASCADE,
+  actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 ALTER TABLE department_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'teacher';
 ALTER TABLE department_members DROP CONSTRAINT IF EXISTS department_members_role_check;
 ALTER TABLE department_members ADD CONSTRAINT department_members_role_check CHECK (role IN ('teacher', 'manager'));
@@ -114,6 +168,7 @@ CREATE TABLE IF NOT EXISTS minute_agreements (
   position INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS objective_id UUID REFERENCES team_objectives(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS team_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
