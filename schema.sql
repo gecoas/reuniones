@@ -182,6 +182,8 @@ ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFA
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS outcome_note TEXT NOT NULL DEFAULT '';
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
 ALTER TABLE minute_agreements ADD COLUMN IF NOT EXISTS completed_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE minute_agreements ALTER COLUMN assigned_to DROP NOT NULL;
+ALTER TABLE minute_agreements ALTER COLUMN due_date DROP NOT NULL;
 ALTER TABLE minute_agreements DROP CONSTRAINT IF EXISTS minute_agreements_status_check;
 ALTER TABLE minute_agreements ADD CONSTRAINT minute_agreements_status_check CHECK (status IN ('pending', 'in_progress', 'done', 'not_done'));
 
