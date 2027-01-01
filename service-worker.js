@@ -1,5 +1,5 @@
-const CACHE = 'reuniones-static-v22';
-const ASSETS = ['/', '/index.html', '/styles.css?v=quick-fixes-priority1-2', '/app.js?v=quick-fixes-priority1-2', '/app-icon.svg', '/og-image.svg', '/manifest.webmanifest'];
+const CACHE = 'reuniones-static-v24';
+const ASSETS = ['/', '/index.html', '/styles.css?v=team-profile-foundation-2', '/app.js?v=team-profile-foundation-2', '/app-icon.svg', '/og-image.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));

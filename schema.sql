@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS departments (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS team_type TEXT NOT NULL DEFAULT 'area';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT '';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS cadence TEXT NOT NULL DEFAULT 'monthly';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS usual_schedule TEXT NOT NULL DEFAULT '';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS usual_location TEXT NOT NULL DEFAULT '';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS objectives_visibility TEXT NOT NULL DEFAULT 'public';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS documents_visibility TEXT NOT NULL DEFAULT 'team';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS minutes_visibility TEXT NOT NULL DEFAULT 'team';
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS members_can_add_documents BOOLEAN NOT NULL DEFAULT TRUE;
+
 CREATE TABLE IF NOT EXISTS department_members (
   department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -102,6 +112,28 @@ CREATE TABLE IF NOT EXISTS minute_agreements (
   assigned_to UUID NOT NULL REFERENCES users(id),
   due_date DATE NOT NULL,
   position INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS team_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'team' CHECK (visibility IN ('public', 'team')),
+  pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS team_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
