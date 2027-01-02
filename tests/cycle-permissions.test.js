@@ -306,7 +306,7 @@ test('responsable crea reuniones sueltas y series con y sin calendario en cadenc
 
 test('crear una reunión diferencia el guardado de un fallo al refrescar el resumen', async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const context = await browser.newContext();
+  const context = await browser.newContext({ serviceWorkers: 'block' });
   try {
     await context.addCookies([{ name: 'session', value: sessions.responsible, url: baseUrl, httpOnly: true, secure: false, sameSite: 'Lax' }]);
     const page = await context.newPage();
