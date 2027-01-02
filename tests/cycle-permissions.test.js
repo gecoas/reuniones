@@ -386,13 +386,13 @@ test('el corte bloquea a miembros, pero permite al responsable y al secretario e
     assert.equal(await page.locator('#meetingAgenda').isDisabled(), false);
     await page.locator('#meetingLocation').fill('Sala actualizada después del corte');
     await page.locator('#saveMeeting').evaluate(button => button.click());
-    await page.waitForFunction(() => document.querySelector('#toast')?.textContent === 'Reunión actualizada');
+    await page.waitForFunction(() => !document.querySelector('#modal')?.classList.contains('open') && document.querySelector('#toast')?.textContent === 'Reunión actualizada');
     assert.equal(agendaPostCount, 0, 'la edición de detalles no debe volver a enviar una agenda intacta');
 
     await openEditModal(page, sessions.responsible);
     await page.locator('#meetingAgenda').fill('Punto nuevo aceptado al responsable');
     await page.locator('#saveMeeting').evaluate(button => button.click());
-    await page.waitForFunction(() => document.querySelector('#toast')?.textContent === 'Reunión actualizada');
+    await page.waitForFunction(() => !document.querySelector('#modal')?.classList.contains('open') && document.querySelector('#toast')?.textContent === 'Reunión actualizada');
     assert.equal(agendaPostCount, 1);
     const managerAgenda = await request(`/api/meetings/${meetingId}/agenda`, sessions.responsible);
     assert.deepEqual(managerAgenda.data.map(item => item.title), ['Punto nuevo aceptado al responsable']);
