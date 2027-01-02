@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: reuniones
       POSTGRES_USER: reuniones
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cambia-esta-clave}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD}"
     volumes:
       - reuniones_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -30,7 +30,7 @@ services:
       - ADMIN_EMAIL=gbailly@alcaste-lasfuentes.com
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - DATABASE_URL=postgres://reuniones:${POSTGRES_PASSWORD:-cambia-esta-clave}@db:5432/reuniones
+      - DATABASE_URL=postgres://reuniones:${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD}@db:5432/reuniones
       - SMTP_HOST=${SMTP_HOST}
       - SMTP_PORT=${SMTP_PORT}
       - SMTP_USER=${SMTP_USER}

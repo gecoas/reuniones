@@ -110,6 +110,17 @@ jobs:
     environment: production
 
     steps:
+      - name: Preflight required database secret
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${POSTGRES_PASSWORD:-}" ]]; then
+            echo "Falta el secreto POSTGRES_PASSWORD en el entorno production; no se contactó el servidor." >&2
+            exit 1
+          fi
+          echo "Preflight POSTGRES_PASSWORD: presente"
+
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -279,9 +290,46 @@ jobs:
             chmod 600 .env
 
             docker compose -f docker-compose.yml up -d --build --remove-orphans
-            docker exec reuniones-gecoas sh -ec 'test "$APP_ENV" = production && test "$NODE_ENV" = production'
-            docker exec reuniones-gecoas sh -ec 'command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1'
-            docker exec reuniones-gecoas node -e "fetch('http://127.0.0.1:80/__test/impersonate',{method:'POST',headers:{'Content-Type':'application/json','X-Test-Impersonation-Secret':'production-check'}}).then(response=>process.exit(response.status===404?0:1)).catch(()=>process.exit(1))"
+            echo 'Readiness app: esperando HTTP 200 (timeout 30 s)'
+            readiness_result=""
+            for attempt in $(seq 1 30); do
+              readiness_result="$(docker exec reuniones-gecoas node -e "fetch('http://127.0.0.1:80/',{signal:AbortSignal.timeout(3000)}).then(response=>process.stdout.write(String(response.status))).catch(error=>{console.error(error.message);process.exit(1)})" 2>&1 || true)"
+              if [[ "$readiness_result" == "200" ]]; then
+                echo 'Readiness app: HTTP 200'
+                break
+              fi
+              if [[ "$attempt" -eq 30 ]]; then
+                echo "Readiness app: FAIL (último resultado: ${readiness_result:-sin respuesta})" >&2
+                exit 1
+              fi
+              sleep 1
+            done
+
+            echo 'Postcheck 1/3: APP_ENV y NODE_ENV de producción'
+            if ! docker exec reuniones-gecoas sh -ec 'test "$APP_ENV" = production || { echo "APP_ENV no es production" >&2; exit 1; }; test "$NODE_ENV" = production || { echo "NODE_ENV no es production" >&2; exit 1; }'; then
+              echo 'Postcheck 1/3 FAIL: variables de entorno' >&2
+              exit 1
+            fi
+            echo 'Postcheck 1/3 PASS: APP_ENV=production, NODE_ENV=production'
+
+            echo 'Postcheck 2/3: Chromium disponible'
+            if browser_path="$(docker exec reuniones-gecoas sh -ec 'command -v chromium || command -v chromium-browser')"; then
+              echo "Postcheck 2/3 PASS: Chromium en $browser_path"
+            else
+              echo 'Postcheck 2/3 FAIL: Chromium no encontrado' >&2
+              exit 1
+            fi
+
+            echo 'Postcheck 3/3: suplantación deshabilitada'
+            if ! impersonation_status="$(docker exec reuniones-gecoas node -e "fetch('http://127.0.0.1:80/__test/impersonate',{method:'POST',headers:{'Content-Type':'application/json','X-Test-Impersonation-Secret':'production-check'},body:'{}',signal:AbortSignal.timeout(5000)}).then(response=>process.stdout.write(String(response.status))).catch(error=>{console.error(error.message);process.exit(1)})")"; then
+              echo 'Postcheck 3/3 FAIL: error al consultar el endpoint' >&2
+              exit 1
+            fi
+            if [[ "$impersonation_status" != "404" ]]; then
+              echo "Postcheck 3/3 FAIL: esperado HTTP 404, recibido HTTP $impersonation_status" >&2
+              exit 1
+            fi
+            echo 'Postcheck 3/3 PASS: HTTP 404'
             docker image prune -f
 
             echo 'Deploy completado correctamente'
