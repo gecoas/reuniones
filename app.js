@@ -386,7 +386,57 @@ const openMeetingForm = async meetingId => {
 document.querySelector('#newMeeting').addEventListener('click', () => openMeetingForm().catch(() => showToast('No se pudo preparar la reunión')));
 ['#closeModal','#cancelModal'].forEach(selector => document.querySelector(selector).addEventListener('click', () => modal.classList.remove('open')));
 modal.addEventListener('click', (event) => { if (event.target === modal) modal.classList.remove('open'); });
-document.querySelector('#meetingForm').addEventListener('submit', async event => { event.preventDefault(); try { const departmentId = document.querySelector('#meetingDepartment').value; const title = document.querySelector('#meetingTitle').value; const startsAt = new Date(`${document.querySelector('#meetingDate').value}T${document.querySelector('#meetingTime').value}`).toISOString(); const endsAt = new Date(`${document.querySelector('#meetingDate').value}T${document.querySelector('#meetingEndTime').value}`).toISOString(); const status = editingMeetingId ? document.querySelector('#meetingStatus').value : 'planned'; const statusReason = document.querySelector('#meetingStatusReason').value.trim(); const moved = editingMeetingId && new Date(startsAt).getTime() !== new Date(editingMeetingOriginal.starts_at).getTime(); const statusNeedsReason = editingMeetingId && ['cancelled', 'no_show'].includes(status) && status !== editingMeetingOriginal.status; if ((moved || statusNeedsReason) && !statusReason) { showToast('Indica el motivo para mover o cancelar la reunión'); return; } const items = document.querySelector('#meetingAgenda').value.split('\n').map(item => item.trim()).filter(Boolean); const postponedLines = new Set(meetingPostponedPoints.map(point => `Aplazado: ${point.title}${point.postponement_reason ? ` — ${point.postponement_reason}` : ''}`)); const postponedPoints = meetingPostponedPoints.filter(point => items.some(item => item === `Aplazado: ${point.title}${point.postponement_reason ? ` — ${point.postponement_reason}` : ''}`)); const agendaItems = items.filter(item => !postponedLines.has(item)); const payload = { departmentId, title, startsAt, endsAt, status, statusReason, location: document.querySelector('#meetingLocation').value }; const meeting = editingMeetingId ? await api(`/api/meetings/${editingMeetingId}`, { method: 'PATCH', body: JSON.stringify(payload) }) : await api('/api/meetings', { method: 'POST', body: JSON.stringify({ ...payload, series: document.querySelector('#meetingSeries').checked, agendaItems, postponedPoints }) }); if (editingMeetingId) await api(`/api/meetings/${meeting.id}/agenda`, { method: 'POST', body: JSON.stringify({ items }) }); modal.classList.remove('open'); await loadDashboard(); showToast(editingMeetingId ? 'Reunión actualizada' : 'Reunión creada'); editingMeetingId = null; editingMeetingOriginal = null; meetingPostponedPoints = []; } catch { showToast('No se pudo guardar la reunión'); } });
+const meetingErrorReason = error => {
+  const reference = error?.data?.reference;
+  const messages = {
+    department_manager_required: 'no tienes permiso para gestionar este equipo',
+    meeting_end_must_follow_start: 'la hora de fin debe ser posterior a la de inicio',
+    meeting_change_reason_required: 'indica el motivo para cambiar la fecha o el estado',
+    series_has_no_lective_meetings: 'no hay fechas lectivas disponibles en el periodo; cambia la fecha inicial o la cadencia',
+    internal_error: `error interno del servidor${reference ? ` (incidencia ${reference})` : ''}`
+  };
+  return messages[error?.message] || 'comprueba el equipo, el horario y la conexión e inténtalo de nuevo';
+};
+
+document.querySelector('#meetingForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const wasEditing = Boolean(editingMeetingId);
+  try {
+    const departmentId = document.querySelector('#meetingDepartment').value;
+    const title = document.querySelector('#meetingTitle').value;
+    const startsAt = new Date(`${document.querySelector('#meetingDate').value}T${document.querySelector('#meetingTime').value}`).toISOString();
+    const endsAt = new Date(`${document.querySelector('#meetingDate').value}T${document.querySelector('#meetingEndTime').value}`).toISOString();
+    const status = wasEditing ? document.querySelector('#meetingStatus').value : 'planned';
+    const statusReason = document.querySelector('#meetingStatusReason').value.trim();
+    const moved = wasEditing && new Date(startsAt).getTime() !== new Date(editingMeetingOriginal.starts_at).getTime();
+    const statusNeedsReason = wasEditing && ['cancelled', 'no_show'].includes(status) && status !== editingMeetingOriginal.status;
+    if ((moved || statusNeedsReason) && !statusReason) { showToast('Indica el motivo para mover o cancelar la reunión'); return; }
+    const items = document.querySelector('#meetingAgenda').value.split('\n').map(item => item.trim()).filter(Boolean);
+    const postponedLines = new Set(meetingPostponedPoints.map(point => `Aplazado: ${point.title}${point.postponement_reason ? ` — ${point.postponement_reason}` : ''}`));
+    const postponedPoints = meetingPostponedPoints.filter(point => items.some(item => item === `Aplazado: ${point.title}${point.postponement_reason ? ` — ${point.postponement_reason}` : ''}`));
+    const agendaItems = items.filter(item => !postponedLines.has(item));
+    const payload = { departmentId, title, startsAt, endsAt, status, statusReason, location: document.querySelector('#meetingLocation').value };
+    const meeting = wasEditing
+      ? await api(`/api/meetings/${editingMeetingId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+      : await api('/api/meetings', { method: 'POST', body: JSON.stringify({ ...payload, series: document.querySelector('#meetingSeries').checked, agendaItems, postponedPoints }) });
+    if (wasEditing) await api(`/api/meetings/${meeting.id}/agenda`, { method: 'POST', body: JSON.stringify({ items }) });
+    modal.classList.remove('open');
+    editingMeetingId = null;
+    editingMeetingOriginal = null;
+    meetingPostponedPoints = [];
+    try {
+      await loadDashboard();
+    } catch (error) {
+      const reference = error?.data?.reference;
+      showToast(`Reunión ${wasEditing ? 'actualizada' : 'creada'}, pero falló la actualización del resumen${reference ? ` (incidencia ${reference})` : ''}.`);
+      return;
+    }
+    showToast(wasEditing ? 'Reunión actualizada' : 'Reunión creada');
+  } catch (error) {
+    const operation = wasEditing ? 'actualizar' : 'crear';
+    showToast(`No se pudo ${operation} la reunión: ${meetingErrorReason(error)}.`);
+  }
+});
 document.querySelector('#addTask').addEventListener('click', async () => { try { await loadAdminData(); openRecordForm('tasks', null, activeDepartmentId); document.querySelector('#recordTitle').textContent = 'Añadir tarea'; } catch { showToast('No tienes permiso para añadir tareas'); } });
 const minutesModal = document.querySelector('#minutesModal');
 document.querySelectorAll('.small-edit').forEach(button => button.addEventListener('click', () => minutesModal.classList.add('open')));

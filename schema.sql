@@ -261,6 +261,7 @@ CREATE TABLE IF NOT EXISTS minute_versions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (minute_id, version_number)
 );
+ALTER TABLE minute_versions ADD COLUMN IF NOT EXISTS postponements_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS minute_reads (
   minute_id UUID NOT NULL REFERENCES minutes(id) ON DELETE CASCADE,
