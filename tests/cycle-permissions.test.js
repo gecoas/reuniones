@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { chromium } from 'playwright';
 import '../minute-pdf.js';
@@ -15,7 +16,7 @@ const ids = {
   sentMeeting: '00000000-0000-4000-8000-000000000023', incompleteMeeting: '00000000-0000-4000-8000-000000000024',
   draftMinute: '00000000-0000-4000-8000-000000000031',
   sentMinute: '00000000-0000-4000-8000-000000000032', incompleteMinute: '00000000-0000-4000-8000-000000000033',
-  note: '00000000-0000-4000-8000-000000000041', overdueAgreement: '00000000-0000-4000-8000-000000000071',
+  note: '00000000-0000-4000-8000-000000000041', calendarPeriod: '00000000-0000-4000-8000-000000000062', overdueAgreement: '00000000-0000-4000-8000-000000000071',
   incompleteAgreement: '00000000-0000-4000-8000-000000000072', missingOwnerAgreement: '00000000-0000-4000-8000-000000000073',
   missingDateAgreement: '00000000-0000-4000-8000-000000000074'
 };
@@ -60,6 +61,20 @@ test('la suplantación requiere secreto y solo admite las cuatro identidades sem
   assert.equal(unknown.status, 400);
   const audit = await pool.query('SELECT COUNT(*)::int AS count FROM test_impersonation_audit WHERE impersonated_user_id = ANY($1::uuid[])', [[ids.director, ids.responsible, ids.member, ids.outsider]]);
   assert.ok(audit.rows[0].count >= 4, 'cada uso válido debe quedar auditado');
+});
+
+test('migrar una minute_versions preexistente restaura GET /api/minutes', async () => {
+  await pool.query('ALTER TABLE minute_versions DROP COLUMN IF EXISTS postponements_confirmed');
+  const legacyResponse = await request('/api/minutes', sessions.responsible);
+  assert.equal(legacyResponse.status, 500);
+  assert.equal(legacyResponse.data.error, 'internal_error');
+  assert.match(legacyResponse.data.reference, /^[0-9a-f-]{36}$/i);
+
+  const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
+  await pool.query(schema);
+  const migratedResponse = await request('/api/minutes', sessions.responsible);
+  assert.equal(migratedResponse.status, 200, JSON.stringify(migratedResponse.data));
+  assert.ok(Array.isArray(migratedResponse.data));
 });
 
 test('personal ajeno no obtiene convocatorias, actas, acuerdos ni nota privada por rutas directas', async () => {
@@ -241,6 +256,80 @@ test('la serie semanal omite los periodos no lectivos y devuelve las fechas omit
   const start = new Date(Date.now() + 3 * 86400000); const end = new Date(start.getTime() + 60 * 60000);
   const series = await request('/api/meetings', sessions.responsible, { method: 'POST', body: { departmentId: ids.weekly, title: 'Serie lectiva sintética', startsAt: start.toISOString(), endsAt: end.toISOString(), location: 'Sala de prueba', series: true, agendaItems: [] } });
   assert.equal(series.status, 201, JSON.stringify(series.data)); assert.ok(series.data.skippedDates?.length); assert.ok(new Date(series.data.starts_at) > start);
+});
+
+test('responsable crea reuniones sueltas y series con y sin calendario en cadencias estándar', async () => {
+  const period = await pool.query('SELECT school_year,title,starts_on,ends_on,created_by FROM school_calendar_periods WHERE id=$1', [ids.calendarPeriod]);
+  assert.equal(period.rowCount, 1);
+  const savedPeriod = period.rows[0];
+  const cadence = await pool.query('SELECT cadence FROM departments WHERE id=$1', [ids.weekly]);
+  const originalCadence = cadence.rows[0].cadence;
+  const dateKey = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  const weekday = value => {
+    const date = new Date(`${dateKey(value)}T10:00:00.000Z`);
+    while (date.getUTCDay() === 0 || date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() + 1);
+    return date;
+  };
+  const createMeeting = async ({ title, startsAt, series }) => request('/api/meetings', sessions.responsible, { method: 'POST', body: { departmentId: ids.weekly, title, startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * 60000).toISOString(), location: 'Sala test', series, agendaItems: [] } });
+  const assertMeetingAndMinutesLoad = async (result, title) => {
+    assert.equal(result.status, 201, `${title}: ${JSON.stringify(result.data)}`);
+    const list = await request('/api/meetings', sessions.responsible);
+    assert.equal(list.status, 200); assert.ok(list.data.some(meeting => meeting.id === result.data.id));
+    const minutes = await request('/api/minutes', sessions.responsible);
+    assert.equal(minutes.status, 200, `${title}: GET /api/minutes ${JSON.stringify(minutes.data)}`);
+  };
+  try {
+    const inPeriodStart = weekday(savedPeriod.starts_on);
+    assert.ok(dateKey(inPeriodStart) <= dateKey(savedPeriod.ends_on), 'el periodo semilla debe contener al menos un día lectivo');
+    await assertMeetingAndMinutesLoad(await createMeeting({ title: 'Reunión suelta con calendario', startsAt: inPeriodStart, series: false }), 'reunión suelta con calendario');
+
+    const cadences = ['weekly', 'biweekly', 'monthly', 'quarterly', 'none'];
+    const afterPeriod = new Date(`${dateKey(savedPeriod.ends_on)}T10:00:00.000Z`); afterPeriod.setUTCDate(afterPeriod.getUTCDate() + 1);
+    const withCalendarStart = weekday(afterPeriod);
+    for (const teamCadence of cadences) {
+      await pool.query('UPDATE departments SET cadence=$1 WHERE id=$2', [teamCadence, ids.weekly]);
+      await assertMeetingAndMinutesLoad(await createMeeting({ title: `Serie con calendario ${teamCadence}`, startsAt: withCalendarStart, series: true }), `serie con calendario ${teamCadence}`);
+    }
+
+    await pool.query('DELETE FROM school_calendar_periods WHERE id=$1', [ids.calendarPeriod]);
+    const noCalendarStart = weekday(new Date(Date.now() + 10 * 86400000));
+    await assertMeetingAndMinutesLoad(await createMeeting({ title: 'Reunión suelta sin calendario', startsAt: noCalendarStart, series: false }), 'reunión suelta sin calendario');
+    for (const teamCadence of cadences) {
+      await pool.query('UPDATE departments SET cadence=$1 WHERE id=$2', [teamCadence, ids.weekly]);
+      await assertMeetingAndMinutesLoad(await createMeeting({ title: `Serie sin calendario ${teamCadence}`, startsAt: noCalendarStart, series: true }), `serie sin calendario ${teamCadence}`);
+    }
+  } finally {
+    await pool.query('UPDATE departments SET cadence=$1 WHERE id=$2', [originalCadence, ids.weekly]);
+    await pool.query(`INSERT INTO school_calendar_periods (id,school_year,title,starts_on,ends_on,created_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO UPDATE SET school_year=EXCLUDED.school_year,title=EXCLUDED.title,starts_on=EXCLUDED.starts_on,ends_on=EXCLUDED.ends_on,created_by=EXCLUDED.created_by`, [ids.calendarPeriod, savedPeriod.school_year, savedPeriod.title, savedPeriod.starts_on, savedPeriod.ends_on, savedPeriod.created_by]);
+  }
+});
+
+test('crear una reunión diferencia el guardado de un fallo al refrescar el resumen', async () => {
+  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    await context.addCookies([{ name: 'session', value: sessions.responsible, url: baseUrl, httpOnly: true, secure: false, sameSite: 'Lax' }]);
+    const page = await context.newPage();
+    let failMinutesRefresh = false;
+    const observedResponses = [];
+    page.on('response', response => { const url = new URL(response.url()); if (url.pathname.startsWith('/api/')) observedResponses.push(`${response.status()} ${url.pathname}`); });
+    await page.route('**/api/minutes', route => failMinutesRefresh ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'internal_error', reference: 'test-reference' }) }) : route.continue());
+    await page.goto(baseUrl);
+    await page.locator('#newMeeting').click();
+    await page.waitForFunction(() => document.querySelector('#modal')?.classList.contains('open'));
+    await page.locator('#meetingDepartment').selectOption(ids.weekly);
+    const title = 'Reunión UI de prueba tras error de refresco';
+    await page.locator('#meetingTitle').fill(title);
+    await page.locator('#meetingDate').fill(new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10));
+    await page.locator('#meetingTime').fill('10:00');
+    await page.locator('#meetingEndTime').fill('11:00');
+    failMinutesRefresh = true;
+    await page.locator('#saveMeeting').evaluate(button => button.click());
+    try { await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('falló la actualización del resumen'), null, { timeout: 10000 }); } catch (error) { const state = await page.evaluate(() => ({ toast: document.querySelector('#toast')?.textContent, modalOpen: document.querySelector('#modal')?.classList.contains('open'), formValid: document.querySelector('#meetingForm')?.checkValidity() })); throw new Error(`${error.message}; state=${JSON.stringify(state)}; responses=${JSON.stringify(observedResponses)}`); }
+    assert.match(await page.locator('#toast').innerText(), /Reunión creada, pero falló la actualización del resumen \(incidencia test-reference\)/);
+    const meetings = await request('/api/meetings', sessions.responsible);
+    assert.ok(meetings.data.some(meeting => meeting.title === title), 'el aviso debe indicar que la reunión se creó aunque falle la recarga');
+  } finally { await context.close(); await browser.close(); }
 });
 
 test('el corte del orden del día es configurable y se aplica en el servidor', async () => {

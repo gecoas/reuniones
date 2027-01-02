@@ -504,7 +504,12 @@ const server = http.createServer(async (request, response) => {
     const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
     const cacheControl = ['.html', '.webmanifest'].includes(path.extname(filePath)) || path.basename(filePath) === 'service-worker.js' ? 'no-store, no-cache, must-revalidate' : 'public, max-age=300';
     send(response, 200, fs.readFileSync(filePath), { 'Content-Type': types[path.extname(filePath)] || 'application/octet-stream', 'Cache-Control': cacheControl });
-  } catch (error) { console.error(error); send(response, 500, 'Error interno'); }
+  } catch (error) {
+    const reference = crypto.randomUUID();
+    const route = new URL(request.url, appUrl).pathname;
+    console.error(JSON.stringify({ event: 'http_request_error', reference, method: request.method, route, status: 500, code: error?.code || null, message: error?.message || 'Unknown error', constraint: error?.constraint || null, table: error?.table || null, column: error?.column || null, stack: error?.stack || null }));
+    json(response, 500, { error: 'internal_error', reference });
+  }
 });
 async function start() {
   await pool.query(schema);
