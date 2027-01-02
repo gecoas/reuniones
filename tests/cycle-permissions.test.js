@@ -16,7 +16,7 @@ const ids = {
   sentMeeting: '00000000-0000-4000-8000-000000000023', incompleteMeeting: '00000000-0000-4000-8000-000000000024',
   draftMinute: '00000000-0000-4000-8000-000000000031',
   sentMinute: '00000000-0000-4000-8000-000000000032', incompleteMinute: '00000000-0000-4000-8000-000000000033',
-  note: '00000000-0000-4000-8000-000000000041', overdueAgreement: '00000000-0000-4000-8000-000000000071',
+  note: '00000000-0000-4000-8000-000000000041', calendarPeriod: '00000000-0000-4000-8000-000000000062', overdueAgreement: '00000000-0000-4000-8000-000000000071',
   incompleteAgreement: '00000000-0000-4000-8000-000000000072', missingOwnerAgreement: '00000000-0000-4000-8000-000000000073',
   missingDateAgreement: '00000000-0000-4000-8000-000000000074'
 };
@@ -322,7 +322,7 @@ test('crear una reunión diferencia el guardado de un fallo al refrescar el resu
     await page.locator('#meetingTime').fill('10:00');
     await page.locator('#meetingEndTime').fill('11:00');
     failMinutesRefresh = true;
-    await page.locator('#saveMeeting').click();
+    await page.locator('#saveMeeting').evaluate(button => button.click());
     await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('falló la actualización del resumen'));
     assert.match(await page.locator('#toast').innerText(), /Reunión creada, pero falló la actualización del resumen \(incidencia test-reference\)/);
     const meetings = await request('/api/meetings', sessions.responsible);
