@@ -311,6 +311,8 @@ test('crear una reunión diferencia el guardado de un fallo al refrescar el resu
     await context.addCookies([{ name: 'session', value: sessions.responsible, url: baseUrl, httpOnly: true, secure: false, sameSite: 'Lax' }]);
     const page = await context.newPage();
     let failMinutesRefresh = false;
+    const observedResponses = [];
+    page.on('response', response => { const url = new URL(response.url()); if (url.pathname.startsWith('/api/')) observedResponses.push(`${response.status()} ${url.pathname}`); });
     await page.route('**/api/minutes', route => failMinutesRefresh ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'internal_error', reference: 'test-reference' }) }) : route.continue());
     await page.goto(baseUrl);
     await page.locator('#newMeeting').click();
@@ -323,7 +325,7 @@ test('crear una reunión diferencia el guardado de un fallo al refrescar el resu
     await page.locator('#meetingEndTime').fill('11:00');
     failMinutesRefresh = true;
     await page.locator('#saveMeeting').evaluate(button => button.click());
-    await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('falló la actualización del resumen'));
+    try { await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('falló la actualización del resumen'), null, { timeout: 10000 }); } catch (error) { const state = await page.evaluate(() => ({ toast: document.querySelector('#toast')?.textContent, modalOpen: document.querySelector('#modal')?.classList.contains('open'), formValid: document.querySelector('#meetingForm')?.checkValidity() })); throw new Error(`${error.message}; state=${JSON.stringify(state)}; responses=${JSON.stringify(observedResponses)}`); }
     assert.match(await page.locator('#toast').innerText(), /Reunión creada, pero falló la actualización del resumen \(incidencia test-reference\)/);
     const meetings = await request('/api/meetings', sessions.responsible);
     assert.ok(meetings.data.some(meeting => meeting.title === title), 'el aviso debe indicar que la reunión se creó aunque falle la recarga');
