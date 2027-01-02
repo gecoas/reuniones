@@ -344,6 +344,74 @@ test('el corte del orden del día es configurable y se aplica en el servidor', a
   assert.equal(acceptedProposal.status, 201); assert.equal(acceptedProposal.data.proposed_by, ids.member);
 });
 
+test('el corte bloquea a miembros, pero permite al responsable y al secretario editar antes de la reunión', async () => {
+  const team = await pool.query('SELECT agenda_cutoff_days FROM departments WHERE id=$1', [ids.weekly]);
+  const originalCutoff = team.rows[0].agenda_cutoff_days;
+  const meetingId = ids.planned;
+  const originalMeeting = await pool.query('SELECT location,secretary_id FROM meetings WHERE id=$1', [meetingId]);
+  const originalLocation = originalMeeting.rows[0].location;
+  const originalSecretary = originalMeeting.rows[0].secretary_id;
+  const originalAgendaRows = await pool.query('SELECT title,position,proposed_by,origin,source_meeting_id,note,document_url FROM agenda_items WHERE meeting_id=$1 ORDER BY position,created_at', [meetingId]);
+  let browser;
+  let memberContext;
+  let responsibleContext;
+  await pool.query('UPDATE departments SET agenda_cutoff_days=30 WHERE id=$1', [ids.weekly]);
+  await pool.query('UPDATE meetings SET secretary_id=NULL WHERE id=$1', [meetingId]);
+  try {
+    const memberRejected = await request(`/api/meetings/${meetingId}/agenda`, sessions.member, { method: 'POST', body: { items: ['Punto rechazado tras el corte'] } });
+    assert.equal(memberRejected.status, 409); assert.equal(memberRejected.data.error, 'meeting_agenda_closed');
+
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    const openEditModal = async (page, session) => {
+      await page.evaluate(id => { document.querySelectorAll('#openAgenda').forEach(button => button.remove()); const button = document.createElement('button'); button.id = 'openAgenda'; button.dataset.meetingId = id; document.body.append(button); }, meetingId);
+      await page.locator('#openAgenda').click();
+      await page.waitForFunction(() => document.querySelector('#modal')?.classList.contains('open'));
+      await page.locator('#openAgenda').evaluate(button => button.remove());
+    };
+
+    memberContext = await browser.newContext({ serviceWorkers: 'block' });
+    await memberContext.addCookies([{ name: 'session', value: sessions.member, url: baseUrl, httpOnly: true, secure: false, sameSite: 'Lax' }]);
+    const memberPage = await memberContext.newPage(); await memberPage.goto(baseUrl); await openEditModal(memberPage, sessions.member);
+    assert.equal(await memberPage.locator('#meetingAgenda').isDisabled(), true);
+    assert.match(await memberPage.locator('#meetingAgendaCutoffHelp').innerText(), /plazo.*venció.*campo está cerrado/i);
+    assert.equal(await memberPage.locator('#saveMeeting').isDisabled(), true);
+    await memberContext.close(); memberContext = null;
+
+    responsibleContext = await browser.newContext({ serviceWorkers: 'block' });
+    await responsibleContext.addCookies([{ name: 'session', value: sessions.responsible, url: baseUrl, httpOnly: true, secure: false, sameSite: 'Lax' }]);
+    const page = await responsibleContext.newPage(); let agendaPostCount = 0;
+    page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === `/api/meetings/${meetingId}/agenda`) agendaPostCount += 1; });
+    await page.goto(baseUrl);
+    await openEditModal(page, sessions.responsible);
+    assert.equal(await page.locator('#meetingAgenda').isDisabled(), false);
+    await page.locator('#meetingLocation').fill('Sala actualizada después del corte');
+    await page.locator('#saveMeeting').evaluate(button => button.click());
+    await page.waitForFunction(() => !document.querySelector('#modal')?.classList.contains('open') && document.querySelector('#toast')?.textContent === 'Reunión actualizada');
+    assert.equal(agendaPostCount, 0, 'la edición de detalles no debe volver a enviar una agenda intacta');
+
+    await openEditModal(page, sessions.responsible);
+    await page.locator('#meetingAgenda').fill('Punto nuevo aceptado al responsable');
+    await page.locator('#saveMeeting').evaluate(button => button.click());
+    await page.waitForFunction(() => !document.querySelector('#modal')?.classList.contains('open') && document.querySelector('#toast')?.textContent === 'Reunión actualizada');
+    assert.equal(agendaPostCount, 1);
+    const managerAgenda = await request(`/api/meetings/${meetingId}/agenda`, sessions.responsible);
+    assert.deepEqual(managerAgenda.data.map(item => item.title), ['Punto nuevo aceptado al responsable']);
+
+    await pool.query('UPDATE meetings SET secretary_id=$1 WHERE id=$2', [ids.member, meetingId]);
+    const secretaryMeetings = await request('/api/meetings', sessions.member);
+    const secretaryMeeting = secretaryMeetings.data.find(item => item.id === meetingId);
+    assert.equal(secretaryMeeting.can_edit_meeting, false); assert.equal(secretaryMeeting.can_edit_agenda, true);
+    const secretaryUpdate = await request(`/api/meetings/${meetingId}/agenda`, sessions.member, { method: 'POST', body: { items: ['Punto aceptado al secretario'] } });
+    assert.equal(secretaryUpdate.status, 204);
+  } finally {
+    if (memberContext) await memberContext.close();
+    if (responsibleContext) await responsibleContext.close();
+    if (browser) await browser.close();
+    const client = await pool.connect();
+    try { await client.query('BEGIN'); await client.query('DELETE FROM agenda_items WHERE meeting_id=$1', [meetingId]); for (const item of originalAgendaRows.rows) await client.query('INSERT INTO agenda_items (meeting_id,title,position,proposed_by,origin,source_meeting_id,note,document_url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [meetingId,item.title,item.position,item.proposed_by,item.origin,item.source_meeting_id,item.note,item.document_url]); await client.query('UPDATE meetings SET location=$1,secretary_id=$2 WHERE id=$3', [originalLocation,originalSecretary,meetingId]); await client.query('UPDATE departments SET agenda_cutoff_days=$1 WHERE id=$2', [originalCutoff,ids.weekly]); await client.query('COMMIT'); } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  }
+});
+
 test('dirección ve todos los equipos y notas, pero no edita ni envía actas ajenas', async () => {
   const meetings = await request('/api/meetings', sessions.director);
   const minutes = await request('/api/minutes', sessions.director);
