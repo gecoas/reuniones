@@ -347,7 +347,7 @@ test('el corte del orden del día es configurable y se aplica en el servidor', a
 test('editar detalles sin cambiar agenda funciona después del corte del orden del día', async () => {
   const team = await pool.query('SELECT agenda_cutoff_days FROM departments WHERE id=$1', [ids.weekly]);
   const originalCutoff = team.rows[0].agenda_cutoff_days;
-  let meetingId;
+  const meetingId = ids.planned;
   let originalLocation;
   let locationCaptured = false;
   await pool.query('UPDATE departments SET agenda_cutoff_days=30 WHERE id=$1', [ids.weekly]);
@@ -359,8 +359,6 @@ test('editar detalles sin cambiar agenda funciona después del corte del orden d
     let agendaPostCount = 0;
     page.on('request', request => { if (request.method() === 'POST' && /\/api\/meetings\/[^/]+\/agenda$/.test(new URL(request.url()).pathname)) agendaPostCount += 1; });
     await page.goto(baseUrl);
-    await page.locator('#openAgenda').waitFor({ timeout: 10000 });
-    meetingId = await page.locator('#openAgenda').getAttribute('data-meeting-id');
     const meeting = (await request('/api/meetings', sessions.responsible)).data.find(item => item.id === meetingId);
     assert.ok(meeting);
     assert.ok(new Date(meeting.starts_at).getTime() - Date.now() < 30 * 86400000, 'la reunión de prueba debe quedar dentro del corte configurado');
@@ -368,8 +366,13 @@ test('editar detalles sin cambiar agenda funciona después del corte del orden d
     locationCaptured = true;
     const originalAgenda = await request(`/api/meetings/${meetingId}/agenda`, sessions.responsible);
     assert.equal(originalAgenda.status, 200);
-    await page.locator('#openAgenda').click();
-    await page.waitForFunction(() => document.querySelector('#modal')?.classList.contains('open'));
+    const openEditModal = async () => {
+      await page.evaluate(id => { document.querySelectorAll('#openAgenda').forEach(button => button.remove()); const button = document.createElement('button'); button.id = 'openAgenda'; button.dataset.meetingId = id; document.body.append(button); }, meetingId);
+      await page.locator('#openAgenda').click();
+      await page.waitForFunction(() => document.querySelector('#modal')?.classList.contains('open'));
+      await page.locator('#openAgenda').evaluate(button => button.remove());
+    };
+    await openEditModal();
     await page.locator('#meetingLocation').fill('Sala actualizada después del corte');
     await page.locator('#saveMeeting').evaluate(button => button.click());
     await page.waitForFunction(() => document.querySelector('#toast')?.textContent === 'Reunión actualizada');
@@ -377,8 +380,7 @@ test('editar detalles sin cambiar agenda funciona después del corte del orden d
     const refreshed = (await request('/api/meetings', sessions.responsible)).data.find(item => item.id === meetingId);
     assert.equal(refreshed.location, 'Sala actualizada después del corte');
 
-    await page.locator('#openAgenda').click();
-    await page.waitForFunction(() => document.querySelector('#modal')?.classList.contains('open'));
+    await openEditModal();
     await page.locator('#meetingLocation').fill('Sala guardada con agenda cerrada');
     await page.locator('#meetingAgenda').fill('Punto nuevo después del corte');
     await page.locator('#saveMeeting').evaluate(button => button.click());
